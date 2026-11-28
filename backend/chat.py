@@ -2,7 +2,8 @@
 
 The model call runs outside any transaction. Its batch of card operations is then applied in one
 transaction, together with the user's message and the reply, only if the board revision is
-unchanged. Any invalid operation rolls back the whole turn.
+unchanged. A reply with no operations is saved even if the board changed. Any invalid operation
+rolls back the whole turn.
 """
 
 import json
@@ -54,6 +55,9 @@ RESPOND = {
     },
 }
 
+# The model sees only the latest saved messages, so a long conversation never outgrows its context.
+HISTORY_LIMIT = 20
+
 # The fields each operation needs (required) and may use (optional), all strings.
 OPERATIONS = {
     "create": ({"columnId", "title"}, {"details"}),
@@ -72,17 +76,17 @@ class ChatError(Exception):
 
 
 def history(store: storage.Store, username: str) -> list[dict]:
-    return store.run(username, storage.read_messages)
+    return store.read(username, storage.read_messages)
 
 
 def send(store: storage.Store, username: str, message: str, complete: Callable[..., str] = ai.complete) -> dict:
     """Run one turn and return the saved user message and reply with the resulting board."""
     message = storage.required(message, "Message")
-    board, earlier = store.run(username, lambda db, id: (storage.read_board(db, id), storage.read_messages(db, id)))
+    board, earlier = store.read(username, lambda db, id: (storage.read_board(db, id), storage.read_messages(db, id)))
     snapshot = {key: board[key] for key in ("title", "description", "columns")}
     prompt = [
         {"role": "system", "content": SYSTEM_PROMPT + json.dumps(snapshot)},
-        *({"role": item["role"], "content": item["content"]} for item in earlier),
+        *({"role": item["role"], "content": item["content"]} for item in earlier[-HISTORY_LIMIT:]),
         {"role": "user", "content": message},
     ]
     try:
@@ -93,7 +97,7 @@ def send(store: storage.Store, username: str, message: str, complete: Callable[.
 
     def commit(db: storage.Db, id: int) -> dict:
         (revision,) = db.execute("SELECT revision FROM boards WHERE id = ?", (id,)).fetchone()
-        if revision != board["revision"]:
+        if operations and revision != board["revision"]:
             raise ChatError(409, "stale", "The board changed while the assistant was replying. Send your message again.")
         try:
             for operation in operations:

@@ -17,10 +17,11 @@ const failures: Record<string, string> = {
 };
 const unreachable = "The assistant could not reply. Try again in a moment.";
 
-export function ChatPanel({ onSignedOut, onBoard, onStale }: {
+export function ChatPanel({ onSignedOut, onBoard, onReload }: {
   onSignedOut: () => void;
   onBoard: (board: Board) => void;
-  onStale: () => void;
+  /** Loads the saved board again, after a stale turn or a saved turn whose reply could not be read. */
+  onReload: () => void;
 }) {
   const [messages, setMessages] = useState<Message[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -62,8 +63,13 @@ export function ChatPanel({ onSignedOut, onBoard, onStale }: {
       if (response.status === 401) return signedOut.current();
       const body = await response.json().catch(() => null);
       // A stale turn means the board changed elsewhere, so show the current one before a retry.
-      if (body?.kind === "stale") onStale();
+      if (body?.kind === "stale") onReload();
       if (!response.ok) return fail(failures[body?.kind] ?? unreachable);
+      // The server saved the turn, so show the saved conversation and board rather than offer a retry.
+      if (!body) {
+        onReload();
+        return void (await load());
+      }
       setMessages((current) => [...(current ?? []), ...body.messages]);
       onBoard(body.board);
     } catch {

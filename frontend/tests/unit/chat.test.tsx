@@ -31,9 +31,9 @@ async function renderChat(...replies: Response[]) {
   for (const response of replies) fetchMock.mockResolvedValueOnce(response);
   const onBoard = vi.fn();
   const onSignedOut = vi.fn();
-  const onStale = vi.fn();
-  render(<ChatPanel onBoard={onBoard} onSignedOut={onSignedOut} onStale={onStale} />);
-  return { user: userEvent.setup(), onBoard, onSignedOut, onStale, field: screen.getByRole("textbox", { name: "Message" }) };
+  const onReload = vi.fn();
+  render(<ChatPanel onBoard={onBoard} onSignedOut={onSignedOut} onReload={onReload} />);
+  return { user: userEvent.setup(), onBoard, onSignedOut, onReload, field: screen.getByRole("textbox", { name: "Message" }) };
 }
 
 function conversation() {
@@ -80,14 +80,14 @@ describe("chat panel", () => {
     ["configuration", 503, "not set up on the server"],
     ["provider", 502, "could not reply"],
   ])("explains a %s failure, restores the message, and retries", async (kind, status, notice) => {
-    const { user, onBoard, onStale, field } = await renderChat(reply(200, { messages: [] }), reply(status, { detail: "x", kind }));
+    const { user, onBoard, onReload, field } = await renderChat(reply(200, { messages: [] }), reply(status, { detail: "x", kind }));
     await user.type(field, "Add a launch card{Enter}");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(notice);
     expect(field).toHaveValue("Add a launch card");
     expect(conversation()).toEqual([]);
     expect(onBoard).not.toHaveBeenCalled();
-    expect(onStale).toHaveBeenCalledTimes(kind === "stale" ? 1 : 0);
+    expect(onReload).toHaveBeenCalledTimes(kind === "stale" ? 1 : 0);
 
     fetchMock.mockResolvedValueOnce(turn("Add a launch card", "Added it."));
     await user.click(within(alert).getByRole("button", { name: "Try again" }));
@@ -95,6 +95,20 @@ describe("chat panel", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(field).toHaveValue("");
     expect(onBoard).toHaveBeenCalledOnce();
+  });
+
+  it("shows the saved conversation and board when a saved turn's reply cannot be read", async () => {
+    const { user, onBoard, onReload, field } = await renderChat(reply(200, { messages: [] }));
+    fetchMock.mockResolvedValueOnce({
+      ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected end of JSON input"); },
+    } as unknown as Response);
+    fetchMock.mockResolvedValueOnce(reply(200, { messages: earlier }));
+    await user.type(field, "What is left?{Enter}");
+    expect(await screen.findByText("Three cards in Backlog.")).toBeVisible();
+    expect(onReload).toHaveBeenCalledOnce();
+    expect(onBoard).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(field).toHaveValue("");
   });
 
   it("reports an unreachable server", async () => {

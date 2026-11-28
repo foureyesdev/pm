@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { boardReducer, type Board, type BoardChange, type Column } from "./model";
+import { boardReducer, type Board, type BoardChange } from "./model";
 
 class SignedOutError extends Error {}
 
@@ -34,10 +34,10 @@ function send(change: BoardChange) {
  * Loads the signed-in user's board and saves changes in order. Changes other than new cards
  * appear immediately. Once no saves are pending, or when one fails, the board shows the
  * server's last saved state: the board with the highest revision received from a load, a save,
- * or a chat turn.
+ * or a chat turn. A load or chat turn that arrives while saves are pending waits for them.
  */
 export function useBoard(onSignedOut: () => void) {
-  const [columns, setColumns] = useState<Column[] | null>(null);
+  const [board, setBoard] = useState<Board | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -47,23 +47,29 @@ export function useBoard(onSignedOut: () => void) {
   const signedOut = useRef(onSignedOut);
   useEffect(() => { signedOut.current = onSignedOut; });
 
-  function keep(board: Board) {
-    if (!saved.current || board.revision >= saved.current.revision) saved.current = board;
-    return saved.current.columns;
-  }
+  const keep = useCallback((next: Board) => {
+    if (!saved.current || next.revision >= saved.current.revision) saved.current = next;
+    return saved.current;
+  }, []);
+
+  /** Shows a loaded board or one saved elsewhere, such as by a chat turn, unless a newer one is known. */
+  const receive = useCallback((next: Board) => {
+    const latest = keep(next);
+    if (pending.current === 0) setBoard(latest);
+  }, [keep]);
 
   const load = useCallback(() => call("GET", "/api/board").then(
-    (board) => setColumns(keep(board)),
+    receive,
     (error) => {
       if (error instanceof SignedOutError) signedOut.current();
       else setLoadFailed(true);
     },
-  ), []);
+  ), [receive]);
 
   useEffect(() => { void load(); }, [load]);
 
   function change(next: BoardChange) {
-    if (next.type !== "create") setColumns((current) => current && boardReducer(current, next));
+    if (next.type !== "create") setBoard((current) => current && { ...current, columns: boardReducer(current.columns, next) });
     pending.current += 1;
     setSaving(true);
     queue.current = queue.current.then(async () => {
@@ -76,15 +82,9 @@ export function useBoard(onSignedOut: () => void) {
         setSaveFailed(true);
       }
       pending.current -= 1;
-      if (saved.current && (failed || pending.current === 0)) setColumns(saved.current.columns);
+      if (saved.current && (failed || pending.current === 0)) setBoard(saved.current);
       if (pending.current === 0) setSaving(false);
     });
-  }
-
-  /** Shows a board saved elsewhere, such as by a chat turn, unless a newer one is already known. */
-  function receive(board: Board) {
-    const columns = keep(board);
-    if (pending.current === 0) setColumns(columns);
   }
 
   function retry() {
@@ -92,5 +92,5 @@ export function useBoard(onSignedOut: () => void) {
     void load();
   }
 
-  return { columns, loadFailed, saveFailed, saving, retry, reload: load, change, receive, dismissError: () => setSaveFailed(false) };
+  return { board, loadFailed, saveFailed, saving, retry, reload: load, change, receive, dismissError: () => setSaveFailed(false) };
 }

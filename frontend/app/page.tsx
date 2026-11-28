@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useState, type FormEvent } from "react";
 import logo from "./icon.png";
-import { LogOut, PanelsTopLeft } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { Board } from "./board/Board";
 import styles from "./page.module.css";
 
@@ -97,18 +97,6 @@ export default function Home() {
         {session === "signedIn" && (
           <>
             {error && <p role="alert">{error}</p>}
-            <header className={styles.project}>
-              <div className={styles.projectText}>
-                <div className={styles.projectLabel}>
-                  <PanelsTopLeft size={15} aria-hidden="true" /> Project board
-                </div>
-                <h1>Website launch</h1>
-                <p>Design, content, and development for our new studio website.</p>
-              </div>
-              <div className={styles.art} aria-hidden="true">
-                <i /><i /><i /><i /><i /><i /><i /><i />
-              </div>
-            </header>
             <Board onSignedOut={() => {
               setError("Your session has ended. Sign in again.");
               setSession("signedOut");

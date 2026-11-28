@@ -1,5 +1,6 @@
 from pathlib import Path
 from secrets import token_urlsafe
+from time import time
 from typing import Annotated
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
@@ -14,7 +15,8 @@ import storage
 app = FastAPI(title="Fieldwork")
 static_dir = Path(__file__).parent / "static"
 store = storage.Store("/data/fieldwork.sqlite3")
-sessions: dict[str, str] = {}
+SESSION_SECONDS = 12 * 60 * 60
+sessions: dict[str, tuple[str, float]] = {}  # token -> (username, expiry time)
 SessionCookie = Annotated[str | None, Cookie(alias="fieldwork_session")]
 
 
@@ -52,10 +54,12 @@ class ChatMessage(BaseModel):
 
 
 async def current_user(session: SessionCookie = None) -> str:
-    username = sessions.get(session) if session else None
-    if username is None:
+    entry = sessions.get(session) if session else None
+    if entry is None or entry[1] <= time():
+        if session:
+            sessions.pop(session, None)
         raise HTTPException(401, "Sign in required", headers={"Cache-Control": "no-store"})
-    return username
+    return entry[0]
 
 
 @app.get("/api/session")
@@ -70,8 +74,11 @@ async def sign_in(credentials: Credentials, response: Response, session: Session
         raise HTTPException(401, "Incorrect username or password")
     if session is not None:
         sessions.pop(session, None)
+    now = time()
+    for expired in [token for token, (_, expires) in sessions.items() if expires <= now]:
+        del sessions[expired]
     token = token_urlsafe(32)
-    sessions[token] = credentials.username
+    sessions[token] = (credentials.username, now + SESSION_SECONDS)
     response.set_cookie("fieldwork_session", token, httponly=True, samesite="strict")
     response.headers["Cache-Control"] = "no-store"
     return {"username": credentials.username}

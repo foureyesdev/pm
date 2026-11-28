@@ -155,6 +155,15 @@ class StorageTests(unittest.TestCase):
         self.assertCompact("a")
         self.assertCompact("b")
 
+    def test_reads_do_not_wait_for_a_writer(self):
+        self.store.board("a")
+        with closing(sqlite3.connect(self.path, autocommit=True)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            writer.execute("UPDATE boards SET title = 'Uncommitted'")
+            board = self.store.board("a")
+            writer.execute("ROLLBACK")
+        self.assertEqual(board["title"], "Website launch")
+
     def test_reopen_preserves_contents_and_order(self):
         self.apply(storage.rename_column, "review", "Checking")
         self.apply(storage.create_card, "review", "Final pass", "Links and spelling")

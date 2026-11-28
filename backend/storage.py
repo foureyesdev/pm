@@ -2,6 +2,7 @@
 
 The mutation functions take an open transaction and a board ID so a batch of them can run
 inside one Store.update or Store.run call. The chat turn in chat.py applies AI batches through them.
+Store.read runs read-only work without the write lock, so reads never queue behind a writer.
 """
 
 import sqlite3
@@ -96,11 +97,21 @@ class Store:
 
     def run[T](self, username: str, work: Callable[[Db, int], T]) -> T:
         """Run work(db, board_id) for the user's board in one transaction. An exception rolls it back."""
-        with self._transaction() as db:
+        with self._transaction("IMMEDIATE") as db:
             return work(db, board_for(db, username))
 
+    def read[T](self, username: str, work: Callable[[Db, int], T]) -> T:
+        """Run read-only work(db, board_id) without taking the write lock, seeding the board on first use."""
+        with self._transaction("DEFERRED") as db:
+            row = db.execute(
+                "SELECT boards.id FROM boards JOIN users ON users.id = boards.user_id WHERE username = ?", (username,)
+            ).fetchone()
+            if row:
+                return work(db, row[0])
+        return self.run(username, work)
+
     def board(self, username: str) -> dict:
-        return self.run(username, read_board)
+        return self.read(username, read_board)
 
     def update(self, username: str, change: Callable[[Db, int], object]) -> dict:
         """Apply change(db, board_id) and one revision increment in a single transaction."""
@@ -111,10 +122,10 @@ class Store:
         return self.run(username, work)
 
     @contextmanager
-    def _transaction(self) -> Iterator[Db]:
+    def _transaction(self, mode: str) -> Iterator[Db]:
         with closing(sqlite3.connect(self.path, autocommit=True)) as db:
             db.execute("PRAGMA foreign_keys = ON")
-            db.execute("BEGIN IMMEDIATE")
+            db.execute(f"BEGIN {mode}")
             try:
                 yield db
             except BaseException:

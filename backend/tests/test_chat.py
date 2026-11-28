@@ -163,6 +163,33 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(titles(board, "done")[-2:], ["Outline the journal", "Launch"])
         self.assertIn("Outline the journal", model.prompts[1]["messages"][0]["content"])
 
+    def test_reply_only_turn_is_saved_when_the_board_changes(self):
+        def user_moves_a_card():
+            self.store.update("a", lambda db, board: storage.move_card(db, board, "journal", "done"))
+
+        result = self.send(Model(respond("Two cards are done."), during=user_moves_a_card), "How many are done?")
+        self.assertEqual(titles(result["board"], "done")[-1], "Outline the journal")
+        self.assertEqual(
+            [item["content"] for item in chat.history(self.store, "a")], ["How many are done?", "Two cards are done."]
+        )
+
+    def test_only_recent_history_is_sent_to_the_model(self):
+        def thirty_messages(db, board):
+            for number in range(15):
+                storage.add_message(db, board, "user", f"Question {number}")
+                storage.add_message(db, board, "assistant", f"Answer {number}")
+
+        self.store.run("a", thirty_messages)
+        model = Model(respond("Latest."))
+        self.send(model, "Newest")
+        messages = model.prompts[0]["messages"]
+        self.assertEqual(len(messages), chat.HISTORY_LIMIT + 2)
+        self.assertEqual(messages[1], {"role": "user", "content": "Question 5"})
+        self.assertEqual(messages[-2:], [
+            {"role": "assistant", "content": "Answer 14"}, {"role": "user", "content": "Newest"},
+        ])
+        self.assertEqual(len(chat.history(self.store, "a")), 32)
+
     def test_provider_failures_save_nothing(self):
         for error, status in [
             (ai.AIError("provider", "Rate limit exceeded", 429), 502),

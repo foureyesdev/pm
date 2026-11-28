@@ -4,9 +4,9 @@
 
 The Docker image installs the dependencies in `pyproject.toml` using `uv sync --locked`. When changing dependencies, regenerate `uv.lock` with `uv lock` from this directory.
 
-`POST /api/session` accepts the demo credentials as JSON and sets an HTTP-only session cookie. `GET /api/session` returns the current username or a 401. `DELETE /api/session` revokes the token and clears the cookie. Use `Depends(current_user)` for authenticated routes. The single-process server keeps sessions in memory, so restarting it requires signing in again.
+`POST /api/session` accepts the demo credentials as JSON and sets an HTTP-only session cookie. `GET /api/session` returns the current username or a 401. `DELETE /api/session` revokes the token and clears the cookie. Use `Depends(current_user)` for authenticated routes. The single-process server keeps sessions in memory, so restarting it requires signing in again. A session expires 12 hours after sign-in (`SESSION_SECONDS`), and each sign-in removes expired tokens. The cookie is not `Secure`, because the app is served over plain HTTP on 127.0.0.1 and Safari rejects `Secure` cookies there.
 
-`storage.py` owns the SQLite database at `/data/fieldwork.sqlite3` and uses only the standard library. `Store` creates the tables on startup and seeds a user's board on their first board request. Mutation functions such as `move_card(db, board, ...)` take an open transaction and raise `NotFound` (404) or `Invalid` (422). `Store.update(username, change)` runs one or more of them in a single transaction and increments the board revision once, so the AI integration can apply a batch through the same functions.
+`storage.py` owns the SQLite database at `/data/fieldwork.sqlite3` and uses only the standard library. `Store` creates the tables on startup and seeds a user's board on their first board request. Mutation functions such as `move_card(db, board, ...)` take an open transaction and raise `NotFound` (404) or `Invalid` (422). `Store.update(username, change)` runs one or more of them in a single transaction and increments the board revision once, so the AI integration can apply a batch through the same functions. `Store.read(username, work)` runs read-only work in a deferred transaction, so reads never wait for a writer. It falls back to `Store.run` to seed a board on first use.
 
 Board routes take JSON with camelCase fields and return the saved board (`title`, `description`, `revision`, and `columns` in stage order with ordered `cards`):
 
@@ -23,9 +23,9 @@ Board routes take JSON with camelCase fields and return the saved board (`title`
 
 `chat.py` runs one AI turn in three steps:
 
-1. Read the board and ordered history in one transaction.
-2. With no transaction open, send the board JSON in the system prompt, followed by the history and the new message.
-3. Check that the board revision is unchanged. Then apply the whole operation batch through the `storage.py` mutation functions, increment the revision once if anything changed, and save the user message and reply together.
+1. Read the board and ordered history in one read transaction.
+2. With no transaction open, send the board JSON in the system prompt, followed by the latest `chat.HISTORY_LIMIT` (20) messages and the new message. The full history stays in the database.
+3. If the reply has operations, check that the board revision is unchanged. Then apply the whole operation batch through the `storage.py` mutation functions, increment the revision once if anything changed, and save the user message and reply together. A reply without operations is saved even if the board changed.
 
 The free model endpoint does not support `response_format`: OpenRouter answers 404 when `require_parameters` is set. Replies therefore come from a forced `respond` tool call (`chat.RESPOND`) carrying `reply` and `operations` (`create`, `edit`, `move`). `chat.parse` validates their shape, and the mutation functions check the IDs. A failed turn saves nothing and returns `{detail, kind}`:
 
@@ -41,6 +41,6 @@ The free model endpoint does not support `response_format`: OpenRouter answers 4
 | `GET /api/chat` | | `{messages: [{id, role, content}]}` in order |
 | `POST /api/chat` | `{message}` | `{messages: [user, assistant], board}` |
 
-The Dockerfile copies every top-level `backend/*.py` module into the image.
+The Dockerfile copies every top-level `backend/*.py` module into the image. The container starts as root only to `chown` the `/data` volume to the `fieldwork` user, including volumes written by earlier root-run images. It then runs uvicorn as `fieldwork` through `setpriv`.
 
 `tests/test_storage.py` and `tests/test_chat.py` run against temporary databases without the container. `test_chat.py` passes a fake `complete` to `chat.send`. Start the container with the project scripts. From the repository root, run `python -m unittest discover -s backend/tests` against the running service.

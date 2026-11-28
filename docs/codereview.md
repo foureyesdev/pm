@@ -107,3 +107,22 @@ In priority order:
 11. **L7, L8, L9:** Do these only if the app will serve more users or run beyond localhost.
 
 After each change, run lint, type checking, the unit tests, the backend tests (with the container running), and the full Playwright suite, as described in `CLAUDE.md`.
+
+## Remediation
+
+All medium and low findings were fixed on 2026-11-28. Where possible, a test that reproduced the problem was written first and failed before the fix.
+
+| Finding | Fix | Evidence |
+| --- | --- | --- |
+| M1 | `chat.HISTORY_LIMIT` (20) caps the messages sent to the model. The full history stays stored. | `test_only_recent_history_is_sent_to_the_model` |
+| L1 | The revision is checked only when the reply has operations. | `test_reply_only_turn_is_saved_when_the_board_changes` |
+| L2 | A loaded board waits for pending saves, the same way chat boards do. | Unit test: keeps a pending change when a stale chat turn reloads the board |
+| L3 | A saved turn whose reply cannot be read reloads the conversation and board. The `onStale` prop is renamed `onReload`. | Unit test: shows the saved conversation and board when a saved turn's reply cannot be read |
+| L4 | `Board.tsx` renders the header from the API's `title` and `description`. The page metadata is now generic. | Unit test: shows the board's title and description from the server |
+| L5 | `docs/database.md` links to `backend/storage.py` and describes current behavior. | |
+| L6 | ESLint is upgraded to 10.16.0. `eslint-plugin-react`, `jsx-a11y`, and `import` do not yet list ESLint 10 as a peer, so npm warns. Their rules were checked to report under ESLint 10. | Lint passes, and probe files triggered each plugin's rules |
+| L7 | `Store.read` uses a deferred transaction for the board and chat reads. It takes the write lock only to seed a new board. | `test_reads_do_not_wait_for_a_writer` |
+| L8 | Sessions expire after 12 hours, and each sign-in removes expired tokens. The cookie stays non-`Secure`, because Safari rejects `Secure` cookies over plain HTTP on 127.0.0.1. | Checked in the container: an expired token returned 401 and was removed |
+| L9 | uvicorn runs as the `fieldwork` user (uid 999). At startup, root `chown`s `/data`, which migrated the existing root-owned `pm_data` volume. | Process 1 ran as uid 999, the database file was owned by 999, and the route tests wrote through it |
+
+Final run: lint and type checking passed, along with 38 unit tests, 47 backend tests, and 41 browser tests. The nits are still open.

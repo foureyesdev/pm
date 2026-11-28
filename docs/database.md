@@ -1,12 +1,12 @@
-# SQLite storage proposal
+# SQLite storage
 
-Each user owns one board and one conversation on that board. The proposed schema lists the SQLite column definitions, constraints, indexes, and read order for all five tables. [Schema](schema.json)
+Each user owns one board and one conversation on that board. The schema lists the SQLite column definitions, constraints, indexes, and read order for all five tables. [Schema](schema.json)
 
 ## Ownership and first use
 
-Part 6 will create `/data/fieldwork.sqlite3` in the existing Compose `data` volume and enable `PRAGMA foreign_keys = ON` on every connection. Use the username from FastAPI's `current_user` dependency to find the user and their board. Scope all column, card, and message reads and writes to that board ID. The hardcoded credentials and in-memory session tokens stay in the authentication layer.
+`backend/storage.py` creates `/data/fieldwork.sqlite3` in the Compose `data` volume and enables `PRAGMA foreign_keys = ON` on every connection. The username from FastAPI's `current_user` dependency identifies the user and their board. All column, card, and message reads and writes are scoped to that board ID. The hardcoded credentials and in-memory session tokens stay in the authentication layer.
 
-On the first authenticated board load, use one write transaction to find or create the user and board. Only a newly created board receives the "Website launch" title, description, five stage rows, and twelve sample cards in their existing order. A unique username and unique board owner prevent concurrent first visits from creating duplicates. Loading an existing board preserves edits, including intentionally empty columns. [Seed data](../frontend/app/board/seed.ts)
+Reads run in a deferred transaction, so they never wait for a writer. The first authenticated request for a user finds no board, so it uses one write transaction to create the user and board. Only a newly created board receives the "Website launch" title, description, five stage rows, and twelve sample cards in their existing order. A unique username and unique board owner prevent concurrent first visits from creating duplicates. Loading an existing board preserves edits, including intentionally empty columns. [Seed data](../backend/storage.py)
 
 ## Columns and cards
 
@@ -16,11 +16,11 @@ Card IDs are stable within a board. Two boards can reuse the same sample IDs, an
 
 Store zero-based card positions within each column. To move a card, begin a write transaction, read the affected lists in order, remove the card from its source, and insert it before the destination's `beforeId`. A null or omitted anchor appends it. Reject an unknown card, destination, or anchor before writing. For a reorder or cross-column move, temporarily shift the affected rows above the highest occupied position across those columns, then assign the final column IDs and positions from zero. This frees the original positions before reusing them and keeps the unique constraint valid throughout. Append new cards at the end and compact the source after deletion. [Frontend move contract](../frontend/app/board/model.ts)
 
-Increment the board revision once per committed board change, including a multi-card batch. In Part 9, read the board and revision together before calling the AI. When applying its requested edits, check the revision again inside the write transaction. A changed revision means the proposed edits need a fresh board snapshot.
+Increment the board revision once per committed board change, including a multi-card batch. A chat turn reads the board and revision together before calling the AI. When the reply includes card changes, the turn checks the revision again inside the write transaction, and a changed revision rejects the turn as stale because the changes need a fresh board snapshot. A reply without card changes is saved even if the board changed.
 
 ## Conversation history
 
-Store one row per message with its board ID, role, and text. Append each successful user message followed by the assistant reply in the same transaction as any requested board changes. Read a board's messages by ascending message ID. Reload reads that history again. Logout revokes the session cookie's token, and the next sign-in resolves the same board and history. The named volume preserves both across container recreation.
+Store one row per message with its board ID, role, and text. Append each successful user message followed by the assistant reply in the same transaction as any requested board changes. Read a board's messages by ascending message ID. Reload reads that history again. The full history is kept, but only the latest 20 messages (`chat.HISTORY_LIMIT`) go to the model, so a long conversation never outgrows its context window. Logout revokes the session cookie's token, and the next sign-in resolves the same board and history. The named volume preserves both across container recreation.
 
 ## Two-user walkthrough
 

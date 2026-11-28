@@ -119,6 +119,34 @@ describe("board", () => {
     expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["Audit pages"]);
   });
 
+  it("keeps a pending change when a stale chat turn reloads the board", async () => {
+    let finishDelete!: (response: Response) => void;
+    const deleting = new Promise<Response>((resolve) => { finishDelete = resolve; });
+    const reloaded = vi.fn(async () => board([audit, brief], 0));
+    chatReply = reply(409, { detail: "Stale", kind: "stale" });
+    const { user } = await renderBoard(
+      reply(200, board([audit, brief], 0)),
+      deleting as unknown as Response,
+      { ok: true, status: 200, json: reloaded } as unknown as Response,
+    );
+    const titles = () => screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"));
+    await user.click(await screen.findByRole("button", { name: "Delete Write brief" }));
+    await user.type(screen.getByRole("textbox", { name: "Message" }), "Anything{Enter}");
+    await vi.waitFor(() => expect(reloaded).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(titles()).toEqual(["Audit pages"]);
+
+    finishDelete(reply(200, board([audit], 1)));
+    await vi.waitFor(() => expect(screen.getByRole("region", { name: "Board view" })).toHaveAttribute("aria-busy", "false"));
+    expect(titles()).toEqual(["Audit pages"]);
+  });
+
+  it("shows the board's title and description from the server", async () => {
+    await renderBoard(reply(200, { ...board([audit]), title: "Studio relaunch", description: "Phase two of the site." }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Studio relaunch" })).toBeVisible();
+    expect(screen.getByText("Phase two of the site.")).toBeVisible();
+  });
+
   it("restores the saved board and reports a failed write", async () => {
     const { user } = await renderBoard(reply(200, board([audit, brief])), reply(500));
     await user.click(await screen.findByRole("button", { name: "Delete Write brief" }));
