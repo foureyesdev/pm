@@ -2,6 +2,7 @@ FROM node:26-trixie-slim AS frontend
 
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json ./
+COPY frontend/patches/ ./patches/
 RUN npm ci
 COPY frontend/tsconfig.json frontend/next.config.mjs ./
 COPY frontend/app/ ./app/

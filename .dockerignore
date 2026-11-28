@@ -13,3 +13,5 @@ frontend/*
 !frontend/tsconfig.json
 !frontend/app/
 !frontend/app/**
+!frontend/patches/
+!frontend/patches/**

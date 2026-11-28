@@ -15,7 +15,9 @@ The Next.js App Router app checks the session at `/`. Sign in with `user` and `p
 | `app/board/BoardColumn.tsx` | Droppable column, stage icon, count, and draggable cards with edit, delete, and move controls. Editing disables dragging for that card. The card tools stay mounted while editing, because unmounting the drag handle makes dnd-kit give the card a button role. |
 | `app/board/ColumnControls.tsx` | Inline column renaming and the shared title and details form used to add and edit cards. Titles are required, details are optional. The controls handle cancellation and keyboard focus. |
 
-Cards move and reorder by pointer, keyboard, and touch. Cards with identical titles are distinguished by ID. The integration sequence for persistence and chat is in [the project plan](../docs/PLAN.md).
+Cards move and reorder by pointer, keyboard, and touch. Cards with identical titles are distinguished by ID.
+
+`patches/@dnd-kit+abstract+0.5.3.patch` is applied by `patch-package` on `postinstall`. In 0.5.3, `CollisionNotifier` checks `isDisabled()`, which is untracked, so a collision change that arrives while it waits for `setDropTarget` to render is dropped and the drop target stays stale until the pointer moves again. The patch reads the reactive `disabled` field instead. Upstream has not fixed it. When upgrading dnd-kit, check whether the patch is still needed, then regenerate it with `npx patch-package @dnd-kit/abstract` or delete it. The integration sequence for persistence and chat is in [the project plan](../docs/PLAN.md).
 
 ## Run and verify
 

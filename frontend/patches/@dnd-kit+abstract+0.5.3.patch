@@ -1,0 +1,26 @@
+diff --git a/node_modules/@dnd-kit/abstract/index.cjs b/node_modules/@dnd-kit/abstract/index.cjs
+index d0702f1..db0db39 100644
+--- a/node_modules/@dnd-kit/abstract/index.cjs
++++ b/node_modules/@dnd-kit/abstract/index.cjs
+@@ -877,7 +877,7 @@ var CollisionNotifier = class extends CorePlugin {
+       () => {
+         const { collisionObserver, monitor } = manager;
+         const { collisions } = collisionObserver;
+-        if (collisionObserver.isDisabled()) {
++        if (collisionObserver.disabled) {
+           return;
+         }
+         if (Entity.pendingIdChanges) {
+diff --git a/node_modules/@dnd-kit/abstract/index.js b/node_modules/@dnd-kit/abstract/index.js
+index 7576231..da0c220 100644
+--- a/node_modules/@dnd-kit/abstract/index.js
++++ b/node_modules/@dnd-kit/abstract/index.js
+@@ -875,7 +875,7 @@ var CollisionNotifier = class extends CorePlugin {
+       () => {
+         const { collisionObserver, monitor } = manager;
+         const { collisions } = collisionObserver;
+-        if (collisionObserver.isDisabled()) {
++        if (collisionObserver.disabled) {
+           return;
+         }
+         if (Entity.pendingIdChanges) {
