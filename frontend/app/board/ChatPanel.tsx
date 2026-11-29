@@ -68,7 +68,8 @@ export function ChatPanel({ onSignedOut, onBoard, onReload }: {
       // The server saved the turn, so show the saved conversation and board rather than offer a retry.
       if (!body) {
         onReload();
-        return void (await load());
+        await load();
+        return;
       }
       setMessages((current) => [...(current ?? []), ...body.messages]);
       onBoard(body.board);

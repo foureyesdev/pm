@@ -6,7 +6,7 @@ Each user owns one board and one conversation on that board. The schema lists th
 
 `backend/storage.py` creates `/data/fieldwork.sqlite3` in the Compose `data` volume and enables `PRAGMA foreign_keys = ON` on every connection. The username from FastAPI's `current_user` dependency identifies the user and their board. All column, card, and message reads and writes are scoped to that board ID. The hardcoded credentials and in-memory session tokens stay in the authentication layer.
 
-Reads run in a deferred transaction, so they never wait for a writer. The first authenticated request for a user finds no board, so it uses one write transaction to create the user and board. Only a newly created board receives the "Website launch" title, description, five stage rows, and twelve sample cards in their existing order. A unique username and unique board owner prevent concurrent first visits from creating duplicates. Loading an existing board preserves edits, including intentionally empty columns. [Seed data](../backend/storage.py)
+The database uses WAL journal mode, and reads run in a deferred transaction, so they never wait for a writer. The first authenticated request for a user finds no board, so it uses one write transaction to create the user and board. Only a newly created board receives the "Website launch" title, description, five stage rows, and twelve sample cards in their existing order. A unique username and unique board owner prevent concurrent first visits from creating duplicates. Loading an existing board preserves edits, including intentionally empty columns. [Seed data](../backend/storage.py)
 
 ## Columns and cards
 

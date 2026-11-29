@@ -58,6 +58,10 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(chat.history(self.store, "a"), [])
         return caught.exception
 
+    def move_journal_to_done(self):
+        """Stands in for the user editing the board while the model replies."""
+        self.store.update("a", lambda db, board: storage.move_card(db, board, "journal", "done"))
+
     def test_reply_only_turn_keeps_the_board_and_saves_both_messages(self):
         before = self.store.board("a")
         result = self.send(Model(respond("  You have 12 cards.  ")), "  How many cards?  ")
@@ -147,7 +151,7 @@ class ChatTests(unittest.TestCase):
 
     def test_stale_board_is_rejected_and_a_retry_succeeds(self):
         def user_moves_a_card():
-            self.store.update("a", lambda db, board: storage.move_card(db, board, "journal", "done"))
+            self.move_journal_to_done()
             model.during = None
 
         model = Model(respond("Added.", {"type": "create", "columnId": "done", "title": "Launch"}), during=user_moves_a_card)
@@ -164,10 +168,7 @@ class ChatTests(unittest.TestCase):
         self.assertIn("Outline the journal", model.prompts[1]["messages"][0]["content"])
 
     def test_reply_only_turn_is_saved_when_the_board_changes(self):
-        def user_moves_a_card():
-            self.store.update("a", lambda db, board: storage.move_card(db, board, "journal", "done"))
-
-        result = self.send(Model(respond("Two cards are done."), during=user_moves_a_card), "How many are done?")
+        result = self.send(Model(respond("Two cards are done."), during=self.move_journal_to_done), "How many are done?")
         self.assertEqual(titles(result["board"], "done")[-1], "Outline the journal")
         self.assertEqual(
             [item["content"] for item in chat.history(self.store, "a")], ["How many are done?", "Two cards are done."]

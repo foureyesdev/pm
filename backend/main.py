@@ -54,12 +54,12 @@ class ChatMessage(BaseModel):
 
 
 async def current_user(session: SessionCookie = None) -> str:
-    entry = sessions.get(session) if session else None
-    if entry is None or entry[1] <= time():
+    username, expires = sessions.get(session or "", (None, 0))
+    if username is None or expires <= time():
         if session:
             sessions.pop(session, None)
         raise HTTPException(401, "Sign in required", headers={"Cache-Control": "no-store"})
-    return entry[0]
+    return username
 
 
 @app.get("/api/session")

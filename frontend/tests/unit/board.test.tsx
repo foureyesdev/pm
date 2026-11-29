@@ -56,6 +56,10 @@ function boardCalls() {
   return fetchMock.mock.calls.filter(([path]) => String(path).startsWith("/api/board"));
 }
 
+function titles() {
+  return screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"));
+}
+
 function sent(index: number) {
   const [path, init] = boardCalls()[index];
   return { path, method: init?.method, body: init?.body && JSON.parse(String(init.body)) };
@@ -80,9 +84,8 @@ describe("board", () => {
 
     expect(sent(1)).toEqual({ path: "/api/board/cards/a", method: "PATCH", body: { title: "Audit every page", details: "" } });
     expect(await screen.findByRole("button", { name: "Edit Audit every page" })).toHaveFocus();
-    const cards = screen.getAllByRole("article");
-    expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual(["Audit every page", "Write brief"]);
-    expect(cards[0]).not.toHaveTextContent("Old notes");
+    expect(titles()).toEqual(["Audit every page", "Write brief"]);
+    expect(screen.getAllByRole("article")[0]).not.toHaveTextContent("Old notes");
   });
 
   it.each(["{Escape}", "Cancel"])("discards an edit via %s without saving", async (method) => {
@@ -116,23 +119,21 @@ describe("board", () => {
     await user.type(screen.getByRole("textbox", { name: "Message" }), "Anything{Enter}");
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/chat", expect.objectContaining({ method: "POST" })));
     await vi.waitFor(() => expect(screen.queryByText("Assistant is replying…")).not.toBeInTheDocument());
-    expect(screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"))).toEqual(["Audit pages"]);
+    expect(titles()).toEqual(["Audit pages"]);
   });
 
   it("keeps a pending change when a stale chat turn reloads the board", async () => {
     let finishDelete!: (response: Response) => void;
     const deleting = new Promise<Response>((resolve) => { finishDelete = resolve; });
-    const reloaded = vi.fn(async () => board([audit, brief], 0));
     chatReply = reply(409, { detail: "Stale", kind: "stale" });
     const { user } = await renderBoard(
       reply(200, board([audit, brief], 0)),
       deleting as unknown as Response,
-      { ok: true, status: 200, json: reloaded } as unknown as Response,
+      reply(200, board([audit, brief], 0)),
     );
-    const titles = () => screen.getAllByRole("article").map((card) => card.getAttribute("aria-label"));
     await user.click(await screen.findByRole("button", { name: "Delete Write brief" }));
     await user.type(screen.getByRole("textbox", { name: "Message" }), "Anything{Enter}");
-    await vi.waitFor(() => expect(reloaded).toHaveBeenCalled());
+    await vi.waitFor(() => expect(boardCalls()).toHaveLength(3));
     await new Promise((resolve) => setTimeout(resolve));
     expect(titles()).toEqual(["Audit pages"]);
 

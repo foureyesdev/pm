@@ -93,6 +93,8 @@ class Store:
     def __init__(self, path: Path | str):
         self.path = Path(path)
         with closing(sqlite3.connect(self.path)) as db:
+            # WAL is stored in the file. It lets Store.read see the last commit while a writer is active.
+            db.execute("PRAGMA journal_mode = WAL")
             db.executescript(SCHEMA)
 
     def run[T](self, username: str, work: Callable[[Db, int], T]) -> T:
@@ -103,11 +105,8 @@ class Store:
     def read[T](self, username: str, work: Callable[[Db, int], T]) -> T:
         """Run read-only work(db, board_id) without taking the write lock, seeding the board on first use."""
         with self._transaction("DEFERRED") as db:
-            row = db.execute(
-                "SELECT boards.id FROM boards JOIN users ON users.id = boards.user_id WHERE username = ?", (username,)
-            ).fetchone()
-            if row:
-                return work(db, row[0])
+            if (board := find_board(db, username)) is not None:
+                return work(db, board)
         return self.run(username, work)
 
     def board(self, username: str) -> dict:
@@ -134,12 +133,20 @@ class Store:
             db.execute("COMMIT")
 
 
+def find_board(db: Db, username: str) -> int | None:
+    """The user's board ID, or None before their first board request. Writes nothing."""
+    row = db.execute(
+        "SELECT boards.id FROM boards JOIN users ON users.id = boards.user_id WHERE username = ?", (username,)
+    ).fetchone()
+    return row[0] if row else None
+
+
 def board_for(db: Db, username: str) -> int:
     """Find the user's board, creating and seeding it on first use."""
+    if (board := find_board(db, username)) is not None:
+        return board
     db.execute("INSERT INTO users (username) VALUES (?) ON CONFLICT (username) DO NOTHING", (username,))
     (user,) = db.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
-    if row := db.execute("SELECT id FROM boards WHERE user_id = ?", (user,)).fetchone():
-        return row[0]
     board = db.execute(
         "INSERT INTO boards (user_id, title, description) VALUES (?, ?, ?)", (user, SEED_TITLE, SEED_DESCRIPTION)
     ).lastrowid
@@ -176,8 +183,13 @@ def bump_revision(db: Db, board: int) -> None:
     db.execute("UPDATE boards SET revision = revision + 1 WHERE id = ?", (board,))
 
 
-def read_messages(db: Db, board: int) -> list[dict]:
-    rows = db.execute("SELECT id, role, content FROM chat_messages WHERE board_id = ? ORDER BY id", (board,))
+def read_messages(db: Db, board: int, limit: int | None = None) -> list[dict]:
+    """The board's messages in order, or only the latest `limit` of them. SQLite reads LIMIT -1 as no limit."""
+    rows = db.execute(
+        "SELECT id, role, content FROM"
+        " (SELECT id, role, content FROM chat_messages WHERE board_id = ? ORDER BY id DESC LIMIT ?) ORDER BY id",
+        (board, -1 if limit is None else limit),
+    )
     return [{"id": message, "role": role, "content": content} for message, role, content in rows]
 
 

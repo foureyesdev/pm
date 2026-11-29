@@ -82,11 +82,13 @@ def history(store: storage.Store, username: str) -> list[dict]:
 def send(store: storage.Store, username: str, message: str, complete: Callable[..., str] = ai.complete) -> dict:
     """Run one turn and return the saved user message and reply with the resulting board."""
     message = storage.required(message, "Message")
-    board, earlier = store.read(username, lambda db, id: (storage.read_board(db, id), storage.read_messages(db, id)))
+    board, earlier = store.read(
+        username, lambda db, id: (storage.read_board(db, id), storage.read_messages(db, id, HISTORY_LIMIT))
+    )
     snapshot = {key: board[key] for key in ("title", "description", "columns")}
     prompt = [
         {"role": "system", "content": SYSTEM_PROMPT + json.dumps(snapshot)},
-        *({"role": item["role"], "content": item["content"]} for item in earlier[-HISTORY_LIMIT:]),
+        *({"role": item["role"], "content": item["content"]} for item in earlier),
         {"role": "user", "content": message},
     ]
     try:
